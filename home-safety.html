@@ -64,4 +64,131 @@ $('#list').innerHTML=rows.map(card).join('')||'<article>目前沒有符合條件
 }
 $('#fav').onclick=()=>{fav=!fav;c=0;hot=todo=false;$('.search input').value='';render()};
 $('#hot').onclick=()=>{hot=!hot;render()};$('#todo').onclick=()=>{todo=!todo;render()};$('#mode').onclick=()=>{quiz=!quiz;picks={};render()};$('.search input').oninput=render;onscroll=()=>$('.up').hidden=scrollY<500;if(data.length){$('.layout').hidden=false;render()}else{$('#loadBank').hidden=false;$('#fav').hidden=true;$('header button[aria-label]').hidden=true}
-</script></html>
+</script><style>
+#exam{max-width:760px;margin:22px auto 60px;width:94%}
+#exam button,#exam select,#launch{border:1px solid #cddcd6;min-height:44px;font-size:15px;background:white;border-radius:10px;padding:10px 14px}
+#launch,#exam .go{color:white;background:#126655;border-color:#126655}
+#launch{margin-top:14px}
+#exam .row{flex-wrap:wrap}
+#exam button:hover,#launch:hover{filter:brightness(.95)}
+#exam button:disabled{opacity:.45;cursor:default}
+#exam select{font:inherit;color:inherit;width:100%;margin:6px 0 16px}
+#exam h2{font-size:23px}
+#exam .opts{grid-template-columns:1fr;margin:18px 0}
+#exam [aria-pressed=true]{background:#e5f0fc;border-color:#326296;color:#193e66;box-shadow:inset 0 0 0 1px #326296}
+#exam [aria-pressed=true] i{background:#326296;color:white}
+#exam .score{font-size:34px;font-weight:bold;color:#126655}
+#exam .map{display:grid;grid-template-columns:repeat(auto-fit,minmax(40px,1fr));gap:6px;margin:10px 0}
+#exam .map button{padding:4px}
+#exam .answered{background:#dcebe5;color:#125646}
+#exam [aria-current=true]{outline:2px solid #126655}
+#exam summary{cursor:pointer;margin:14px 0}
+#exam .wrong{color:#93411e}
+#exam small{color:#536b65}
+#exam .actions{margin-top:18px}
+#exam .actions button{flex:1;white-space:nowrap}
+#exam .warning{color:#994a21}
+@media(max-width:480px){#exam button{padding:9px}#exam h3{font-size:18px}#launch{font-size:14px;padding:8px 14px}}
+</style>
+<section id="exam" hidden aria-label="純考題測驗"></section>
+<script>
+(()=>{
+ if(!data.length)return;
+ const root=$('#exam'),hero=$('.hero'),view=hero.parentElement;
+ const launch=document.createElement('button');
+ launch.id='launch';launch.textContent='純考題測驗 →';hero.append(launch);
+ const key='homeSafetyExam1', signature=JSON.stringify(data), find=id=>data[id-1];
+ let round=null,warning=false;
+ try{const prev=JSON.parse(localStorage.getItem(key));if(prev?.signature===signature)round=prev.round}catch{}
+ function saveRound(){
+   try{localStorage.setItem(key,JSON.stringify({signature,round}))}catch{warning=true}
+ }
+ function shuffle(arr){
+   const copy=arr.slice();
+   for(let i=copy.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[copy[i],copy[j]]=[copy[j],copy[i]]}
+   return copy
+ }
+ const pool=()=>data.filter(o=>$('#scope').value==='all'||o.c===Number($('#scope').value));
+ function setup(){
+   const old=round?'<button class="go" id="resume">'+(round.finished?'查看上次成績':'繼續上次測驗（已答 '+Object.keys(round.answers).length+' / '+round.ids.length+'）')+'</button>':'';
+   return '<article><h2>純考題測驗</h2><p>題目和選項都會打亂順序。交卷前可改答案，交卷後才顯示成績與解析。</p>'+old+
+   '<p><label>出題範圍<select id="scope"><option value="all">全部章節（60 題）</option>'+[2,3,4,5].map(n=>'<option value="'+n+'">第 '+n+' 章 · '+chapters[n]+'</option>').join('')+'</select></label><label>測驗題數<select id="size"></select></label></p><button class="go" id="begin">開始新測驗</button></article>'
+ }
+ function sizes(){
+   const n=pool().length;
+   $('#size').innerHTML=[10,20,n].filter((v,i,a)=>v<=n&&a.indexOf(v)===i).map(v=>'<option value="'+v+'">'+(n===v?'全部 ':'隨機 ')+v+' 題</option>').join('')
+ }
+ function start(ids){
+   if(round&&!round.finished&&!confirm('開始新測驗會取代未交卷的作答紀錄，確定開始？'))return;
+   round={ids:shuffle(ids),orders:{},answers:{},at:0,finished:false};
+   for(const id of ids)round.orders[id]=shuffle([0,1,2,3]);
+   saveRound();show('play')
+ }
+ function play(){
+   const {ids,at,orders,answers}=round,id=ids[at],o=find(id),n=ids.length,count=Object.keys(answers).length;
+   return `<article><div class="row"><b>第 ${at+1} / ${n} 題</b><small class="push" id="answered">已答 ${count} 題</small></div>
+   <progress max="${n}" value="${count}" aria-label="作答進度"></progress>
+   <h3>${o.q}</h3><div class="opts">${orders[id].map((v,i)=>`<button data-answer="${v}" aria-pressed="${answers[id]===v}"><i>${letters[i]}</i>${o.opts[v]}</button>`).join('')}</div>
+   <div class="row actions"><button id="prev" ${at===0?'disabled':''}>上一題</button><button id="next" class="go">${at<n-1?'下一題':count<n?'找未答題':'交卷評分'}</button></div>
+   <details><summary>答題卡 · 可跳題或修改答案</summary><small>底色標示已作答的題目</small><div class="map">${ids.map((v,i)=>`<button data-at="${i}" aria-current="${i===at}" class="${v in answers?'answered':''}">${i+1}</button>`).join('')}</div></details>
+   <div class="row"><small>離開後可繼續作答</small><button class="push" id="submit">交卷評分</button></div></article>`
+ }
+ function mistakes(){return round.ids.filter(id=>round.answers[id]!==find(id).k)}
+ function result(){
+   const {ids,orders,answers}=round,miss=mistakes(),n=ids.length,correct=n-miss.length,blank=n-Object.keys(answers).length;
+   const stats=[2,3,4,5].map(c=>{const part=ids.filter(id=>find(id).c===c);return part.length?`<div class="row">第 ${c} 章 · ${chapters[c]}<b class="push">${part.filter(id=>!miss.includes(id)).length} / ${part.length}</b></div>`:''}).join('');
+   return `<article><h2>測驗成績</h2><div class="score">${Math.round(correct*100/n)} 分</div><p>答對 ${correct} 題　答錯 ${miss.length-blank} 題　未答 ${blank} 題</p>${stats}
+   <div class="row actions">${miss.length?'<button class="go" id="retry">重考錯題與未答題</button>':''}<button id="again">再測一次</button></div></article>
+   <h2>${miss.length?'錯題與未答題解析':'全部答對！'}</h2>${miss.map(id=>{
+     const o=find(id),label=v=>letters[orders[id].indexOf(v)]+'．'+o.opts[v];
+     return `<article><small>第 ${ids.indexOf(id)+1} 題 · 第 ${o.c} 章</small><h3>${o.q}</h3><p class="wrong">${id in answers?'你的答案 '+label(answers[id]):'未作答'}</p><div class="why"><b>正確答案 ${label(o.k)}</b><p>${o.x}</p></div></article>`
+   }).join('')}`
+ }
+ function show(page){
+   root.innerHTML='<div class="row"><button id="leave">‹ 返回複習</button>'+(page==='setup'?'':'<button class="push" id="settings">測驗選單</button>')+'</div>'+(warning?'<p class="warning">瀏覽器無法保存紀錄，請在本頁完成。</p>':'')+(page==='setup'?setup():page==='play'?play():result());
+   if(page==='setup'){sizes();$('#scope').onchange=sizes}
+   scrollTo(0,0)
+ }
+ function jump(i){round.at=i;saveRound();show('play')}
+ function submit(){
+   const left=round.ids.length-Object.keys(round.answers).length;
+   if(!confirm(left?'還有 '+left+' 題未答，會計為零分。確定交卷？':'確定交卷評分？交卷後無法修改答案。'))return;
+   round.finished=true;saveRound();show('result')
+ }
+ root.onclick=e=>{
+   const b=e.target.closest('button');if(!b)return;
+   if(b.id==='leave'){location.hash='review';return}
+   if(b.id==='settings')return show('setup');
+   if(b.id==='begin')return start(shuffle(pool().map(o=>o.id)).slice(0,Number($('#size').value)));
+   if(b.id==='resume')return show(round.finished?'result':'play');
+   if(b.id==='retry')return start(mistakes());
+   if(b.id==='again')return start(round.ids);
+   if(!round||round.finished)return;
+   const {ids,at,answers}=round;
+   if(b.hasAttribute('data-answer')){
+     answers[ids[at]]=Number(b.dataset.answer);saveRound();
+     root.querySelectorAll('[data-answer]').forEach(el=>el.setAttribute('aria-pressed',el===b));
+     const count=Object.keys(answers).length;
+     $('#answered').textContent='已答 '+count+' 題';root.querySelector('progress').value=count;
+     root.querySelector('[aria-current=true]').classList.add('answered');
+     if(at===ids.length-1&&count===ids.length)$('#next').textContent='交卷評分';
+     if(warning)show('play');return
+   }
+   if(b.hasAttribute('data-at'))return jump(Number(b.dataset.at));
+   if(b.id==='prev')return jump(at-1);
+   if(b.id==='submit')return submit();
+   if(b.id==='next'){
+     if(at<ids.length-1)return jump(at+1);
+     const first=ids.findIndex(id=>!(id in answers));return first<0?submit():jump(first)
+   }
+ };
+ function route(){
+   const active=location.hash==='#exam';
+   view.hidden=active;root.hidden=!active;
+   $('#fav').hidden=active;$('header button[aria-label]').hidden=active;
+   if(active)show('setup');else scrollTo(0,0)
+ }
+ launch.onclick=()=>location.hash='exam';addEventListener('hashchange',route);route()
+})();
+</script>
+</html>
